@@ -4,3 +4,7 @@
 *.cia
 *.3dsx
 *.o
+*.3dfc
+*.tmp
+*.bak
+*.log
