@@ -63,15 +63,15 @@ static unsigned measure(const char *mode, unsigned round, unsigned flags) {
 static int report(void) {
     FILE *f=fopen(BENCH_DIR "/results.csv","wb");
     if (!f) return 0;
-    fprintf(f,"model,region,round,mode,us,source,cache,title,save,log,mount_rc,linear_used,linear_residual,largest_malloc,mapped,probes,sheet_crc\n");
+    fprintf(f,"model,region,round,mode,us,source,cache,title,save,log,mount_rc,linear_used,linear_residual,largest_malloc,mapped,probes,sheet_crc,buffer_kib\n");
     for (unsigned i=0;i<used;i++) {
         Sample *s=&samples[i]; FontCacheReport *r=&s->r;
-        fprintf(f,"%u,%u,%u,%s,%u,%s,%s,%s,%s,%s,%08lX,%d,%d,%u,%u,%u,%08X\n",
+        fprintf(f,"%u,%u,%u,%s,%u,%s,%s,%s,%s,%s,%08lX,%d,%d,%u,%u,%u,%08X,%u\n",
             model,region,s->round,s->mode,s->us,fontcache_source_name(r->source),
             fontcache_status_name(r->cache),fontcache_status_name(r->title),
             fontcache_status_name(r->save),fontcache_status_name(r->log),
             (unsigned long)(uint32_t)r->mount_result,(int)s->before-(int)s->loaded,
-            (int)s->before-(int)s->after,s->largest,s->mapped,s->count,s->hash);
+            (int)s->before-(int)s->after,s->largest,s->mapped,s->count,s->hash,(unsigned)FONTCACHE_IO_SIZE/1024);
     }
     int ok=!ferror(f); return !fclose(f) && ok;
 }
@@ -85,7 +85,7 @@ int main(void) {
     int cfg=R_SUCCEEDED(cfguInit()); u8 m=255,reg=255;
     if (cfg) { CFGU_GetSystemModel(&m); CFGU_SecureInfoGetRegion(&reg); }
     model=m; region=reg;
-    printf("3DFC %s / model %u region %u\nSTART: stop after current sample\n",FONTCACHE_VERSION,model,region);
+    printf("3DFC %s %uK / model %u region %u\nSTART: stop after current round\n",FONTCACHE_VERSION,(unsigned)FONTCACHE_IO_SIZE/1024,model,region);
     mkdir("sdmc:/3ds",0777); mkdir(BENCH_DIR,0777);
     const unsigned quiet=FONTCACHE_NO_LOG, direct=quiet|FONTCACHE_NO_CACHE;
     unsigned d=0,h=0,build=0,n=0;
@@ -110,6 +110,8 @@ int main(void) {
             measure("direct_log",i,FONTCACHE_NO_CACHE);
             measure("hit_log",i,0);
             measure("only",i,FONTCACHE_CACHE_ONLY|quiet);
+            if (remove(CACHE)) break;
+            measure("create_log",i,0);
         }
     }
     if (n) remove(CACHE);
