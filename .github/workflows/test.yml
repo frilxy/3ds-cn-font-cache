@@ -1,5 +1,8 @@
-name: Portable C99
-on: [push, pull_request]
+name: 3DFC
+on:
+  push:
+    branches: [main]
+  pull_request:
 permissions:
   contents: read
 jobs:
@@ -14,3 +17,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: make example
+      - uses: actions/upload-artifact@v4
+        with:
+          name: 3dfc-examples
+          path: build/*.3dsx
+          if-no-files-found: error
+          retention-days: 7

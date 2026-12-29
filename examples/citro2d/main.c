@@ -2,7 +2,7 @@
 #include <3ds.h>
 #include <citro2d.h>
 #include <stdlib.h>
-#include "cnfont_3ds.h"
+#include "fontcache_3ds.h"
 
 int main(void) {
     gfxInitDefault();
@@ -11,14 +11,16 @@ int main(void) {
     C2D_Prepare();
     C3D_RenderTarget *screen = C2D_CreateScreenTarget(GFX_BOTTOM, GFX_LEFT);
     C2D_TextBuf buf = C2D_TextBufNew(128);
-    CnFont raw = cnfont_read_raw();
+    const FontCacheOptions options = {"citro2d-demo", 0, FONTCACHE_ZH_HANS};
+    FontCacheReport report;
+    FontCacheData raw = fontcache_read_raw_ex(&options, &report);
     C2D_Font font = raw.data ? C2D_FontLoadFromMem(raw.data, raw.size) : NULL;
     free(raw.data); // Citro2D owns a separate, relocated copy.
     if (screen && buf) {
         C2D_Text text;
         const char *message = !font ? "System fallback / START" :
-            raw.source == CNFONT_HIT ? "简体中文：缓存命中" :
-            raw.source == CNFONT_CREATED ? "简体中文：已建立缓存" : "简体中文：仅本次使用";
+            raw.source == FONTCACHE_CACHE ? "简体中文：缓存命中" :
+            report.save == FONTCACHE_OK ? "简体中文：已建立缓存" : "简体中文：仅本次使用";
         if (font) C2D_TextFontParse(&text, font, buf, message);
         else C2D_TextParse(&text, buf, message);
         C2D_TextOptimize(&text);
