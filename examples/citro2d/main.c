@@ -3,6 +3,9 @@
 #include <citro2d.h>
 #include <stdlib.h>
 #include "fontcache_3ds.h"
+#ifdef FONTCACHE_C2D_ABI
+#include "fontcache_c2d.h"
+#endif
 
 int main(void) {
     gfxInitDefault();
@@ -13,13 +16,17 @@ int main(void) {
     C2D_TextBuf buf = C2D_TextBufNew(128);
     const FontCacheOptions options = {"citro2d-demo", 0, FONTCACHE_ZH_HANS};
     FontCacheReport report;
+#ifdef FONTCACHE_C2D_ABI
+    C2D_Font font = fontcache_c2d_load(&options, &report);
+#else
     FontCacheData raw = fontcache_read_raw_ex(&options, &report);
     C2D_Font font = raw.data ? C2D_FontLoadFromMem(raw.data, raw.size) : NULL;
     free(raw.data); // Citro2D owns a separate, relocated copy.
+#endif
     if (screen && buf) {
         C2D_Text text;
         const char *message = !font ? "System fallback / START" :
-            raw.source == FONTCACHE_CACHE ? "简体中文：缓存命中" :
+            report.source == FONTCACHE_CACHE ? "简体中文：缓存命中" :
             report.save == FONTCACHE_OK ? "简体中文：已建立缓存" : "简体中文：仅本次使用";
         if (font) C2D_TextFontParse(&text, font, buf, message);
         else C2D_TextParse(&text, buf, message);
@@ -36,7 +43,11 @@ int main(void) {
         C3D_FrameSync();
     }
     if (buf) C2D_TextBufDelete(buf);
+#ifdef FONTCACHE_C2D_ABI
+    fontcache_c2d_free(font);
+#else
     if (font) C2D_FontFree(font);
+#endif
     C2D_Fini();
 renderer:
     C3D_Fini();

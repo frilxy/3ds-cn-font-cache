@@ -33,6 +33,19 @@ if (font) C2D_FontFree(font);
 
 [完整下屏示例](examples/citro2d/main.c)。只需默认设置时用 `fontcache_read_raw()`。库返回的原始数据尚未重定位，不能直接作为 `CFNT_s` 查询。
 
+### 可选：Citro2D 单缓冲模式（1.1.0）
+
+在已核对的 Citro2D 1.6.0 / 1.7.0 下，可使用 [单缓冲适配层](docs/PERFORMANCE.md) 直接在线性内存读取或解压字体。省掉一份完整的普通堆副本和一次全量复制。**依赖指定版本的私有布局，默认不启用。** 只使用上面的公开接口也能获得分块读写和 CRC32 优化，不需要改现有调用。
+
+```c
+#include "fontcache_c2d.h"
+FontCacheOptions opts = {"myapp", 0, FONTCACHE_ZH_HANS};
+FontCacheReport report;
+C2D_Font font = fontcache_c2d_load(&opts, &report);
+// 非空时使用 C2D_TextFontParse。最后一帧完成后：
+fontcache_c2d_free(font);  // 只能用配套函数，不能用 C2D_FontFree
+```
+
 ### 使用 libctru 查询字形
 
 ```c
@@ -68,8 +81,9 @@ sdmc:/3ds/3dfc/
 
 - `make test`：本机 C99 编译器、Make 和 Python 3；用合成字库及模拟的 3DS 接口验证 CRC、恢复、日志、回退和选项。无需主机字体。
 - `make example`：安装 devkitPro `3ds-dev`，生成 `build/citro2d.3dsx` 和 `build/libctru.3dsx`。按 START 退出。先运行一个再运行另一个，可分别检查 `source=title`、`source=cache`。
+- `make example-single`：检查本机 `dkp-pacman` 的 Citro2D 版本，构建 `build/citro2d-single.3dsx`。未知版本请使用 `make example`。
 - 无 libctru 的项目可单独编译 C99 核心，详见 [API](docs/API.md)。模拟器结果不能替代各机型的真机验证。
 
 ## 来源与授权
 
-源自 [NSUI-Exp-cn 字体加载实验](https://github.com/frilxy/NSUI-Exp-cn/tree/409fc625cb4f4eb09e0e9cefd59864f78d1ac62c/crates/nsui-core/src/vc/cn_font)，思路参考 [multilingual-keyboard-3ds](https://github.com/hamsterb0t/multilingual-keyboard-3ds)。使用 [libctru](https://github.com/devkitPro/libctru)，绘制示例使用 [Citro2D](https://github.com/devkitPro/citro2d)。MIT 仅覆盖本仓库代码，不覆盖任天堂字体、游戏资源或第三方库。
+源自 [NSUI-Exp-cn 字体加载实验](https://github.com/frilxy/NSUI-Exp-cn/tree/409fc625cb4f4eb09e0e9cefd59864f78d1ac62c/crates/nsui-core/src/vc/cn_font)，思路参考 [multilingual-keyboard-3ds](https://github.com/hamsterb0t/multilingual-keyboard-3ds)。使用 [libctru](https://github.com/devkitPro/libctru)，绘制示例使用 [Citro2D](https://github.com/devkitPro/citro2d)。核心代码为 MIT，选用 Citro2D 适配层还须保留其 [zlib 许可](adapters/citro2d/LICENSE.citro2d)。不包含任天堂字体或游戏资源。

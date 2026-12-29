@@ -6,6 +6,7 @@
 |---|---|---|
 | `fontcache_open()` / `fontcache_open_ex()` | 线性池分配、128 字节对齐，返回已重定位的 `CFNT_s *`。用 `fontcache_close(&handle)` 释放 | 正常模式可借用系统字体，仍失败则为空 |
 | `fontcache_read_raw()` / `fontcache_read_raw_ex()` | 普通堆中的 CFNT 文件内容，用 `free(raw.data)` 释放 | 空指针，调用者决定回退 |
+| `fontcache_c2d_load()` | [可选适配层](PERFORMANCE.md)，直接引用线性内存。仅用 `fontcache_c2d_free(font)` 释放 | 空指针，调用者决定回退 |
 | `fontcache_load()` | C99 核心；使用 `FontCacheIO` 的分配器及文件回调 | 空指针，不挂载 3DS 服务，不自动写日志 |
 
 `_ex` 的两个参数均可为 `NULL`，分别表示默认配置和不取报告。无参入口与传入两个 `NULL` 等价。每次调用都是独立加载，不做全局对象缓存。调用者应在初始化时加载一次并持有，避免每帧读卡或重复分配。程序间共享的是 SD 文件，不是内存。`fontcache:` 为临时挂载名，调用必须串行。

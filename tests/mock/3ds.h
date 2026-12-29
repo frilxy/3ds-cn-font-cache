@@ -11,5 +11,5 @@ void romfsUnmount(const char *name);
 static inline int envIsHomebrew(void) { return 0; }
 static inline Result APT_GetProgramID(u64 *id) { *id = 1234; return 0; }
 static inline u64 osGetTime(void) { static u64 ticks; return ++ticks; }
-static inline void *linearMemAlign(size_t n, size_t a) { (void)a; return malloc(n); }
-static inline void linearFree(void *p) { free(p); }
+void *linearMemAlign(size_t n, size_t a);
+void linearFree(void *p);

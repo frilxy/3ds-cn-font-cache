@@ -6,7 +6,11 @@ Add `source/` and `include/` to a devkitPro 3DS project. Compile `.c` files as C
 
 - [Citro2D](examples/citro2d/main.c): use `fontcache_read_raw()` or `fontcache_read_raw_ex`. Import non-null data with `C2D_FontLoadFromMem(raw.data, raw.size)` and `free(raw.data)` afterwards. Use `C2D_TextFontParse` and eventually `C2D_FontFree`. Fall back to default text explicitly if import fails. Both heaps briefly hold a copy.
 - [libctru](examples/libctru/main.c): `FontCache3DS cn = fontcache_open();` Check `cn.font` before use. Already relocated. `FONTCACHE_SYSTEM` is a borrowed fallback; always release via `fontcache_close(&cn)`.
-- Portable core: compile `source/fontcache.c` and `source/fontcache_cache.c` with `source/internal.h` and `include/fontcache.h`. `fontcache_load` accepts an allocator pair and lazy source opener. Supply an existing cache directory or `NULL` for no cache. Release returned data with the same allocator. The core returns diagnostics but does not write logs.
+- Portable core: compile `source/fontcache.c` and `source/fontcache_cache.c` with `source/internal.h`, `source/crc32_table.inc` and `include/fontcache.h`. `fontcache_load` accepts an allocator pair and lazy source opener. Supply an existing cache directory or `NULL` for no cache. Release returned data with the same allocator. The core returns diagnostics but does not write logs.
+
+### Optional single-buffer adapter (1.1.0)
+
+`make example-single` checks the installed Citro2D package and builds `build/citro2d-single.3dsx`. **Private ABI dependency**: compile `adapters/citro2d/fontcache_c2d.c` only for verified Citro2D 1.6.0 (`-DFONTCACHE_C2D_ABI=10600`) or 1.7.0 (`10700`). Retain [its license](adapters/citro2d/LICENSE.citro2d). Include `fontcache_c2d.h`, use `fontcache_c2d_load(&opts, &report)` and release only with `fontcache_c2d_free(font)` after GPU use, **never `C2D_FontFree`**. NULL indicates failure; use the default text API if appropriate. Other versions should use the original public API. Both modes retain the v1 file format and benefit from buffered I/O and byte-table CRC32. `FONTCACHE_IO_SIZE=0` uses a 512-byte stack buffer; define `FONTCACHE_SMALL_CRC` to use the small CRC table.
 
 ```c
 FontCacheOptions opts = {"myapp", 0, FONTCACHE_ZH_HANS};
