@@ -11,11 +11,14 @@
 #define ROWS 64
 typedef struct {
     const char *mode;
-    unsigned round, us, before, loaded, after, largest, mapped, count, hash;
+    unsigned round, us, before, loaded, after, largest, mapped, count, hash, kib;
     FontCacheReport r;
 } Sample;
 static Sample samples[ROWS];
 static unsigned used, model=255, region=255;
+#ifdef BENCH_SWEEP
+unsigned bench_io_size = 32768;
+#endif
 static volatile unsigned largest;
 static volatile int watching;
 void *__real_malloc(size_t size);
@@ -28,7 +31,7 @@ void *__wrap_malloc(size_t size) {
 static const uint16_t probe[]=u"触摸下屏进入菜单返回继续游戏创建读取快照重置保存取消确认下载队列扫码输入网址接收文件管理软件设置结束";
 static unsigned measure(const char *mode, unsigned round, unsigned flags) {
     Sample *s=&samples[used++];
-    s->mode=mode; s->round=round;
+    s->mode=mode; s->round=round; s->kib=FONTCACHE_IO_SIZE/1024;
     int shared=!strcmp(mode,"shared"), official=!strcmp(mode,"citro2d");
     FontCacheOptions o={"bench",flags,FONTCACHE_ZH_HANS};
     C2D_Font font=NULL;
@@ -71,7 +74,7 @@ static int report(void) {
             fontcache_status_name(r->cache),fontcache_status_name(r->title),
             fontcache_status_name(r->save),fontcache_status_name(r->log),
             (unsigned long)(uint32_t)r->mount_result,(int)s->before-(int)s->loaded,
-            (int)s->before-(int)s->after,s->largest,s->mapped,s->count,s->hash,(unsigned)FONTCACHE_IO_SIZE/1024);
+            (int)s->before-(int)s->after,s->largest,s->mapped,s->count,s->hash,s->kib);
     }
     int ok=!ferror(f); return !fclose(f) && ok;
 }
@@ -113,6 +116,15 @@ int main(void) {
             if (remove(CACHE)) break;
             measure("create_log",i,0);
         }
+#ifdef BENCH_SWEEP
+        // Alternate the order of 64, 128 and 256 KiB direct reads. Leave the
+        // production 32 KiB loader in place for all the other modes.
+        for (unsigned j=0;j<3;j++) {
+            bench_io_size=(64u*1024)<<((i+j)%3);
+            measure("direct",i,direct);
+        }
+        bench_io_size=32768;
+#endif
     }
     if (n) remove(CACHE);
     if (!report()) puts("CSV write failed");
