@@ -1,0 +1,6 @@
+/build/
+*.bcfnt*
+*.bin
+*.cia
+*.3dsx
+*.o
