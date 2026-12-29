@@ -1,0 +1,16 @@
+name: Portable C99
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: make test CC=clang CFLAGS='-std=c99 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined'
+  example:
+    runs-on: ubuntu-latest
+    container: devkitpro/devkitarm:latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: make example
