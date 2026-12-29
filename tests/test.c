@@ -1,6 +1,8 @@
 // Synthetic, single-glyph CFNT. No system files needed.
 #include <3ds.h>
 #include "fontcache_3ds.h"
+#include "fontcache_c2d.h"
+#include "../source/bridge.h"
 #include <sys/stat.h>
 #undef NDEBUG
 #include <assert.h>
@@ -21,7 +23,27 @@ Result romfsMountFromTitle(u64 id, int media, const char *name) {
     return deny ? -1 : 0;
 }
 void romfsUnmount(const char *name) { assert(!strcmp(name, "fontcache")); ++unmounts; }
-void fontFixPointers(CFNT_s *font) { assert(!memcmp(font, "CFNT", 4)); }
+static void *linear;
+static unsigned allocations, fixes;
+static int fail_linear;
+void *linearMemAlign(size_t n, size_t a) {
+    assert(!linear && n==sizeof data && a==128);
+    if (fail_linear) return NULL;
+    ++allocations;
+    return linear = malloc(n);
+}
+void linearFree(void *p) {
+    assert(p && p==linear);
+    free(p);
+    linear=NULL;
+}
+void fontFixPointers(CFNT_s *font) {
+    static TGLP_s sheet;
+    assert(font==linear && !memcmp(font,data,sizeof data));
+    ++fixes;
+    sheet=(TGLP_s){7,1,11,8,8,32,(uint8_t *)font+128};
+    font->finf.tglp=&sheet;
+}
 CFNT_s *fontGetSystemFont(void) { return &system_font; }
 static void put(unsigned pos, uint32_t n) {
     for (unsigned i = 0; i < 4; ++i) data[pos+i] = (uint8_t)(n >> (8*i));
@@ -162,7 +184,34 @@ static void adapter(void) {
     assert(r.log==FONTCACHE_OPEN_ERROR);
 }
 
+static FontCacheStatus reject(CFNT_s *font, void *ctx) {
+    assert(font==linear && !ctx);
+    return FONTCACHE_ALLOC_ERROR;
+}
+
+static void single_buffer(void) {
+    FontCacheOptions o={"single",0,FONTCACHE_ZH_HANS};
+    FontCacheReport r;
+    unsigned before=allocations;
+    for (int i=0;i<3;i++) {
+        C2D_Font font=fontcache_c2d_load(&o,&r);
+        assert(font && linear && r.source==FONTCACHE_CACHE);
+        assert(allocations==before+(unsigned)i+1 && fixes==allocations);
+        fontcache_c2d_free(font);
+        assert(!linear);
+    }
+    check_log(FONTCACHE_LOG_DIR "/single.log","api=citro2d");
+    fc_bind_linear(&o,&r,reject,NULL);
+    assert(!linear && r.source==FONTCACHE_NONE && r.request==FONTCACHE_ALLOC_ERROR);
+    fail_linear=1;
+    assert(!fontcache_c2d_load(&o,&r) && r.cache==FONTCACHE_ALLOC_ERROR);
+    fail_linear=0;
+    o.flags=FONTCACHE_NO_CACHE;
+    assert(!fontcache_c2d_load(&o,&r) && r.source==FONTCACHE_NONE && !linear);
+    fontcache_c2d_free(NULL);
+}
+
 int main(void) {
-    fixture(); core(); adapter();
+    fixture(); core(); adapter(); single_buffer();
     puts("OK: 3DFC v1, CRC32, LZ11, recovery, cross-app reuse, fallback and logs");
 }
