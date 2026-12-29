@@ -1,7 +1,7 @@
 name: 3DFC
 on:
   push:
-    branches: [main]
+    branches: [main, test/cache-benchmark]
   pull_request:
 permissions:
   contents: read
@@ -17,6 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: make example example-single
+      - run: sh benchmark/build.sh
       - uses: actions/upload-artifact@v4
         with:
           name: 3dfc-examples
