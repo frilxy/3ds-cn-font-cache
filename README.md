@@ -1,89 +1,74 @@
-# 3DS Font Cache · 3DFC
+# 3DS Font Loader · 3DFL
 
-在 Nintendo 3DS 自制程序中加载本机系统字库。第一个应用负责解压，其他应用复用同一张 SD 卡上的缓存。每个应用有自己的诊断日志，不改动系统共享字体，不需要 FontSwap，不包含字体文件。
+在 Nintendo 3DS 自制软件中直接读取本机 NAND 系统字库。**不读写 SD 卡，不建立缓存或目录，不生成日志，不修改系统共享字体。** 不附带任天堂字体，不需要 FontSwap 插件。
 
-**当前只支持简体中文 `zh-Hans`。** 繁体中文、韩文和标准字体仅预留枚举值，未注册的语种不会误用简中字库。
+[English](README.en.md) · [API 与资源所有权](docs/API.md) · [内存与性能](docs/PERFORMANCE.md) · [排错](docs/TROUBLESHOOTING.md) · [变更记录](CHANGELOG.md)
 
-[English](README.en.md) · [API 与内存](docs/API.md) · [3DFC v1 规范](docs/format.md) · [日志与排错](docs/LOGGING.md) · [变更记录](CHANGELOG.md) · [MIT](LICENSE)
+目前只启用简体中文 `zh-Hans`。不检查主机地区、汉化状态或当前共享字体的覆盖率，即使系统已能显示中文，仍统一读取标题 `0004009B00014102` 中的 `cbf_zh-Hans-CN.bcfnt.lz`。成功时使用本机安装的这套字体，失败时才考虑系统字体。库不翻译文本，不改变应用默认渲染器。
 
 ## 接入
 
 ```sh
-git submodule add https://github.com/frilxy/3ds-font-cache.git vendor/3dfc
+git submodule add https://github.com/frilxy/3ds-font-loader.git vendor/3dfl
 ```
 
-将 `vendor/3dfc/source` 加入 devkitPro 模板的 `SOURCES`，`vendor/3dfc/include` 加入 `INCLUDES`。也可以直接复制这两个目录和 `LICENSE`。C++ 项目仍请将 `.c` 作为 C 编译。FS、APT 及图形初始化后，在主线程加载一次，复用到退出。**不在逐帧绘制中加载。**
+把 `vendor/3dfl/source` 加入 devkitPro 模板的 `SOURCES`，`vendor/3dfl/include` 加入 `INCLUDES`。也可复制这两个目录和 `LICENSE`。C++ 项目请仍把 `.c` 作为 C 编译。在 FS 和图形初始化后，由主线程加载一次，复用到退出。每次显式调用都重新读取，不要在绘制循环中调用。
 
-### 使用 Citro2D 绘制中文
+### libctru：已重定位字体
+
+```c
+#include "fontloader_3ds.h"
+
+FontLoaderReport report;
+FontLoader3DS font = fontloader_open_ex(NULL, &report);
+if (font.font) {
+    int glyph = fontGlyphIndexFromCodePoint(font.font, 0x4E2D); // 中
+    (void)glyph;
+}
+fontloader_close(&font);
+```
+
+无需报告时直接用 `fontloader_open()`。加载失败后可能借用系统共享字体，检查 `font.source`；始终使用配套的 `fontloader_close()`。见 [libctru 示例](examples/libctru/main.c)。
+
+### Citro2D：公开 API，跨版本首选
 
 ```c
 #include <stdlib.h>
 #include <citro2d.h>
-#include "fontcache_3ds.h"
+#include "fontloader_3ds.h"
 
-FontCacheOptions opts = {"myapp", 0, FONTCACHE_ZH_HANS};
-FontCacheReport report;
-FontCacheData raw = fontcache_read_raw_ex(&opts, &report);
+FontLoaderData raw = fontloader_read_raw();
 C2D_Font font = raw.data ? C2D_FontLoadFromMem(raw.data, raw.size) : NULL;
-free(raw.data);  // Citro2D 已复制字体
-// 用 C2D_TextFontParse 绘制；font 为空时改用 C2D_TextParse。
-// 最后一帧完成且不再引用字体后，再执行：
+free(raw.data);
+// 成功用 C2D_TextFontParse，失败用 C2D_TextParse。
+// 等 GPU 和所有引用结束后：
 if (font) C2D_FontFree(font);
 ```
 
-[完整下屏示例](examples/citro2d/main.c)。只需默认设置时用 `fontcache_read_raw()`。库返回的原始数据尚未重定位，不能直接作为 `CFNT_s` 查询。
+### Citro2D：可选单缓冲
 
-### 可选：Citro2D 单缓冲模式（1.1.0）
-
-在已核对的 Citro2D 1.6.0 / 1.7.0 下，可使用 [单缓冲适配层](docs/PERFORMANCE.md) 直接在线性内存读取或解压字体。省掉一份完整的普通堆副本和一次全量复制。**依赖指定版本的私有布局，默认不启用。** 只使用上面的公开接口也能获得分块读写和 CRC32 优化，不需要改现有调用。
+已核对的 Citro2D 1.6.0 / 1.7.0 可直接在线性内存解压并绑定图集，省去完整的临时字库副本。它依赖指定版本的私有布局，须按[适配说明](docs/PERFORMANCE.md)加入额外源文件和 ABI 宏。
 
 ```c
-#include "fontcache_c2d.h"
-FontCacheOptions opts = {"myapp", 0, FONTCACHE_ZH_HANS};
-FontCacheReport report;
-C2D_Font font = fontcache_c2d_load(&opts, &report);
-// 非空时使用 C2D_TextFontParse。最后一帧完成后：
-fontcache_c2d_free(font);  // 只能用配套函数，不能用 C2D_FontFree
+#include "fontloader_c2d.h"
+
+FontLoaderOptions options = {FONTLOADER_ZH_HANS, 128 * 1024};
+FontLoaderReport report;
+C2D_Font font = fontloader_c2d_load(&options, &report);
+// NULL 时由调用方决定是否用默认字体。最后一帧完成后：
+fontloader_c2d_free(font); // 禁止使用 C2D_FontFree 释放此句柄
 ```
 
-### 使用 libctru 查询字形
+[Citro2D 下屏示例](examples/citro2d/main.c) 同时展示两条路径。
 
-```c
-#include "fontcache_3ds.h"
+## 构建与验证
 
-FontCache3DS cn = fontcache_open();
-if (cn.font) {
-    int glyph = fontGlyphIndexFromCodePoint(cn.font, 0x4E2D); // 中
-    (void)glyph;
-}
-fontcache_close(&cn);
-```
+- `make test`：C99、Make、Python 3，合成字库和模拟服务，不需要真实字体。验证 NAND 优先、只读路径、旧文件不变、内存降级和错误回退。
+- `make example`：安装 devkitPro `3ds-dev` 后生成 `build/libctru.3dsx` 与 `build/citro2d.3dsx`。
+- `make example-single`：检查 Citro2D 版本并生成 `build/citro2d-single.3dsx`。示例按 START 退出。
 
-[完整查询示例](examples/libctru/main.c)。该接口已完成指针重定位，加载失败时可借用系统共享字体。不改变其他代码的默认字体，也不会自动翻译文本。
+**从 1.x 升级**：这是不兼容的 API 更新。删除项目内旧版库源码后重新接入、编译。3DFL 不读取、迁移或清理旧 NSC1 / 3DFC 文件。若本机没有可读的简中字库，旧缓存也无法作为后备。旧实现可查阅 [3DFC 1.1.0 历史提交](https://github.com/frilxy/3ds-font-loader/tree/b9a7d9442601260ed26ebc34bd6c80a1c373e24e)。
 
-## SD 卡布局
+## 来源与许可
 
-```text
-sdmc:/3ds/3dfc/
-├── cache/
-│   └── zh-Hans.3dfc
-└── logs/
-    ├── citro2d-demo.log
-    └── libctru-demo.log
-```
-
-- 目录自动创建。**应用名只影响日志，不影响缓存路径**。默认每个应用覆盖上一次加载记录，推荐 3DSX 主动传入稳定的 `app_id`。
-- 首次提取要求应用能读取本机 NAND 字体标题 `0004009B00014102`。有效缓存命中时不挂载标题；保存失败仍可在内存中使用成功读取的字体。
-- **不兼容 NSC1**：不读取、复制、迁移或删除旧版根目录文件。旧应用需要更新并重新构建才能共享 3DFC。没有适配的旧应用仍可能需要自己的文件。
-- 若更换了本机字库，使用 `FONTCACHE_FORCE_REFRESH`。缓存不是可再分发的资源，不要上传到仓库或打进安装包。
-
-## 构建与测试
-
-- `make test`：本机 C99 编译器、Make 和 Python 3；用合成字库及模拟的 3DS 接口验证 CRC、恢复、日志、回退和选项。无需主机字体。
-- `make example`：安装 devkitPro `3ds-dev`，生成 `build/citro2d.3dsx` 和 `build/libctru.3dsx`。按 START 退出。先运行一个再运行另一个，可分别检查 `source=title`、`source=cache`。
-- `make example-single`：检查本机 `dkp-pacman` 的 Citro2D 版本，构建 `build/citro2d-single.3dsx`。未知版本请使用 `make example`。
-- 无 libctru 的项目可单独编译 C99 核心，详见 [API](docs/API.md)。模拟器结果不能替代各机型的真机验证。
-
-## 来源与授权
-
-源自 [NSUI-Exp-cn 字体加载实验](https://github.com/frilxy/NSUI-Exp-cn/tree/409fc625cb4f4eb09e0e9cefd59864f78d1ac62c/crates/nsui-core/src/vc/cn_font)，思路参考 [multilingual-keyboard-3ds](https://github.com/hamsterb0t/multilingual-keyboard-3ds)。使用 [libctru](https://github.com/devkitPro/libctru)，绘制示例使用 [Citro2D](https://github.com/devkitPro/citro2d)。核心代码为 MIT，选用 Citro2D 适配层还须保留其 [zlib 许可](adapters/citro2d/LICENSE.citro2d)。不包含任天堂字体或游戏资源。
+源自 [NSUI-Exp-cn](https://github.com/frilxy/NSUI-Exp-cn) 字体实验，思路参考 [multilingual-keyboard-3ds](https://github.com/hamsterb0t/multilingual-keyboard-3ds)。使用 [libctru](https://github.com/devkitPro/libctru) 和 [Citro2D](https://github.com/devkitPro/citro2d)。核心为 [MIT](LICENSE)，可选适配器须保留 [zlib 许可](adapters/citro2d/LICENSE.citro2d)。许可不覆盖任天堂字体或第三方库。

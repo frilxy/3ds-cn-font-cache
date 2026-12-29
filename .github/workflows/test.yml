@@ -1,4 +1,4 @@
-name: 3DFC
+name: 3DFL
 on:
   push:
     branches: [main]
@@ -19,7 +19,7 @@ jobs:
       - run: make example example-single
       - uses: actions/upload-artifact@v4
         with:
-          name: 3dfc-examples
+          name: 3dfl-examples
           path: build/*.3dsx
           if-no-files-found: error
           retention-days: 7
