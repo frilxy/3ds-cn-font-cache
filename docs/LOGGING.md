@@ -5,7 +5,7 @@
 ## 先看 `[result]`
 
 - `request`：参数和语言是否受支持。`source=cache` 表示读到缓存，`title` 表示成功读取本机系统字库，`system` 表示回退系统共享字体，`none` 表示无可用数据。`raw` 接口不知晓后续渲染结果。
-- `requested_bytes`：最近一次申请的字库大小，不等于应用总占用。`elapsed_ms`：加载耗时，不含写日志及调用者后续的 Citro2D 导入。
+- `requested_bytes`：最近一次申请的字库大小，不等于应用总占用。`elapsed_ms`：加载耗时，不含写日志。`api=raw` 不含调用者后续的 Citro2D 导入，`api=citro2d` 包含单缓冲绑定。绑定时纹理描述符分配失败会记录 `request=out_of_memory` 和 `source=none`。
 - `[cache] read=missing` 在首次启动时正常。`backup=1` 表示尝试了上次中断留下的备份。`save=skip` 在命中、禁用缓存或保护未来格式时正常。`source=title` 且 `save=write_failed` 时，本次可用，但下次可能再次解压。
 - `[title] read=skip` 表示未请求字体标题，此时 `mount_rc` 不适用。`mount_failed` 看 `mount_rc`（3DS Result）；`open_failed` 看 `errno`。不要把 `errno` 和 3DS Result 混用。
 - `FontCacheReport` 提供同一调用的结构化状态。`report.log` 和 `report.log_errno` 用于日志本身写入失败的情况。关闭自动日志后仍能取报告。
