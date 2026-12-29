@@ -1,29 +1,21 @@
-# 1.1 性能与内存
+# 内存与性能
 
-## 先选加载方式
+## 字体主体与临时缓冲
 
-项目只升级 `source/` 和 `include/` 即可使用新的 I/O 及校验实现。原来的 `fontcache_read_raw_ex` + `C2D_FontLoadFromMem` 仍然是跨版本的推荐路径，但导入瞬间需要两份完整字库。单缓冲模式则在 `linearMemAlign` 获得的最终存储上解压或读取，经校验、保存原始数据后才重定位一次。纹理描述符直接指向其中的图集，不再复制字体。
+先为完整字库申请一次空间，LZ11 使用输出本身作回溯窗口，不再保留完整压缩输入。普通堆临时缓冲默认 `128 KiB → 64 KiB → 32 KiB → 16 KiB → 512 B`；最后一档为栈内备用空间。自定义首选值最大 256 KiB，失败后只尝试更小的标准档。显式值不超过 512 字节时直接按指定大小使用栈缓冲。解压完成即释放临时堆缓冲，无论成功失败。未压缩 CFNT 不申请解压缓冲。
 
-1. 先用 `dkp-pacman -Q citro2d` 检查包版本。`make example-single` 可自动检查。手工集成时，把 `adapters/citro2d` 加入源码目录并保持本仓库相对目录结构，保留 `LICENSE.citro2d`。1.6.0 定义 `-DFONTCACHE_C2D_ABI=10600`，1.7.0 定义 `-DFONTCACHE_C2D_ABI=10700`。此宏是构建者对版本的确认，不是运行时检测。
-2. 包含 `fontcache_c2d.h`，用 `C2D_Font font = fontcache_c2d_load(&opts, &report);`。NULL 时走默认文本路径，不会释放或修改系统字体。不要把已经重定位的字体再次传给导入函数。
-3. 所有引用此字体的绘制和 GPU 操作完成后，调用一次 `fontcache_c2d_free(font)`。适配器把对象和纹理描述符放在同一分配内，**不要混用 `C2D_FontFree`，也不要把其他来源的句柄交给此函数**。示例见 [main.c](../examples/citro2d/main.c)。
+只支持常规结构的 CFNT v3，字库大小 128 字节至 4 MiB。检查 FINF、TGLP、CWDH 和 CMAP 的引用、块范围和字符映射边界。临时缓冲降级不能解决字库主体空间不足。报告中的 `font_size` 为头部声明大小，不等于内存峰值；`buffer_size` 是实际使用的输入缓冲。
 
-Citro2D 的公开 API 不提供已分配线性内存的接管接口。适配器依赖 [v1.7.0 的内部布局](https://github.com/devkitPro/citro2d/blob/147b02aae021da61b1f620446ad2892ecc45411e/source/internal.h#L75-L80)，核对了 v1.6.0 的同一结构及字体实现。此约定不是上游的稳定 ABI。更新 Citro2D、链接自定义分支或版本不明确时，改用公开 API 并重新验证，不能仅修改宏绕过版本检查。
+## Citro2D
 
-## 编译配置
+默认兼容路径用 `fontloader_read_raw_ex` 和 `C2D_FontLoadFromMem`。后者内部复制并重定位，所以会短暂同时持有普通堆和线性池中的两份字体。导入后立即释放原始副本。
 
-- `FONTCACHE_IO_SIZE` 默认 32768。LZ11 输入和落盘回读分时使用临时普通堆缓冲，两个阶段不会同时分配。设为 0 或分配失败时使用 512 字节栈缓冲。普通缓存命中不需要该临时堆分配。C99 核心的字库载荷仍由调用方分配器管理。
-- 默认 CRC32 表占 1024 字节只读空间。定义 `FONTCACHE_SMALL_CRC` 可保留 64 字节半字节表，输出不变。两种实现均保留长度、Title ID、结构、CRC 和写入回读校验。
-- `make test` 同时覆盖默认模式、小表无额外堆缓冲模式和 1 字节分块模式。最后一组用于强制测试跨块读取，不适合应用构建。
+单缓冲适配器通过 `linearMemAlign` 在现有线性池内取得 128 字节对齐的字库，直接解压、重定位、绑定纹理描述符，仅保留一份字体主体。按 3,287,688 字节样本估算，导入时少约 3.14 MiB 的完整副本，不代表总内存减半。
 
-## 参考测量（非真机）
+1. `dkp-pacman -Q citro2d` 核对版本。将 `adapters/citro2d` 加入源目录，保持目录关系和 `LICENSE.citro2d`。1.6.0 使用 `-DFONTLOADER_C2D_ABI=10600`，1.7.0 使用 `-DFONTLOADER_C2D_ABI=10700`。
+2. 包含 `fontloader_c2d.h`，调用 `fontloader_c2d_load`。它依赖 [Citro2D 私有布局](https://github.com/devkitPro/citro2d/blob/147b02aae021da61b1f620446ad2892ecc45411e/source/internal.h#L75-L80)，宏是构建者确认而非运行时检测。未知版本不要强行定义，改用公开 API。
+3. 最后一帧和引用都结束后调用 `fontloader_c2d_free`，此函数不能用于其他字体。单缓冲句柄也不能交给 `C2D_FontFree`。
 
-相同 3,287,688 字节测试字体，Azahar 隔离环境，首次启动无缓存、第二组仅提供 1.0 缓存。下表为单次 `elapsed_ms`，不是整个程序启动时间或性能承诺。原始接口不包含调用者的复制时间。
+## 复测建议
 
-| 路径 | 首次加载 | 命中 | 导入峰值的完整字体副本 |
-|---|---:|---:|---:|
-| 1.0 raw | 5223 ms | 844 ms | 2 |
-| 1.1 raw | 2073 ms | 794 ms | 2 |
-| 1.1 适配器（含绑定） | 2081 ms | 794 ms | 1 |
-
-按载荷大小计算，单缓冲峰值从约 6.27 MiB 降至 3.14 MiB，不含纹理描述符、分配器和文件缓冲开销。常驻字库仍是一份。旧缓存、新缓存及两个示例对应状态的截图已逐字节对比。不要将测试字体随程序分发。
+用相同主机和系统字体比较 `report.elapsed_ms`、`report.buffer_size`，分别记录首次启动和后续启动，避免把模拟器的存储延迟等同于真机。原 [3DFC 对照实验](https://github.com/frilxy/3ds-font-loader/tree/test/cache-benchmark/benchmark) 保留在独立历史分支，包含 SD 测试操作，不属于 3DFL 运行时或构建依赖。

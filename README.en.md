@@ -1,25 +1,24 @@
-# 3DS Font Cache (3DFC)
+# 3DS Font Loader (3DFL) 2.0
 
-A C99 loader for Nintendo 3DS system fonts, with libctru and Citro2D examples. **Only Simplified Chinese (`zh-Hans`) is enabled.** The other language IDs are reserved and return `FONTCACHE_UNSUPPORTED`. No bundled fonts, global font replacement or plugin required. [中文](README.md) · [API](docs/API.md) · [Format](docs/format.md) · [MIT](LICENSE)
+Load Simplified Chinese directly from the console's NAND title `0004009B00014102`. **No SD cache, directory creation, file logs, global font changes, plugin or bundled fonts.** No region or glyph coverage test precedes the NAND request. The other language identifiers are reserved, not enabled. [中文](README.md) · [API](docs/API.md) · [Memory](docs/PERFORMANCE.md)
 
-Add `source/` and `include/` to a devkitPro 3DS project. Compile `.c` files as C even in a C++ project. Call once on the main thread after FS, APT and graphics initialization. Serialize calls and reuse the result until shutdown.
-
-- [Citro2D](examples/citro2d/main.c): use `fontcache_read_raw()` or `fontcache_read_raw_ex`. Import non-null data with `C2D_FontLoadFromMem(raw.data, raw.size)` and `free(raw.data)` afterwards. Use `C2D_TextFontParse` and eventually `C2D_FontFree`. Fall back to default text explicitly if import fails. Both heaps briefly hold a copy.
-- [libctru](examples/libctru/main.c): `FontCache3DS cn = fontcache_open();` Check `cn.font` before use. Already relocated. `FONTCACHE_SYSTEM` is a borrowed fallback; always release via `fontcache_close(&cn)`.
-- Portable core: compile `source/fontcache.c` and `source/fontcache_cache.c` with `source/internal.h`, `source/crc32_table.inc` and `include/fontcache.h`. `fontcache_load` accepts an allocator pair and lazy source opener. Supply an existing cache directory or `NULL` for no cache. Release returned data with the same allocator. The core returns diagnostics but does not write logs.
-
-### Optional single-buffer adapter (1.1.0)
-
-`make example-single` checks the installed Citro2D package and builds `build/citro2d-single.3dsx`. **Private ABI dependency**: compile `adapters/citro2d/fontcache_c2d.c` only for verified Citro2D 1.6.0 (`-DFONTCACHE_C2D_ABI=10600`) or 1.7.0 (`10700`). Retain [its license](adapters/citro2d/LICENSE.citro2d). Include `fontcache_c2d.h`, use `fontcache_c2d_load(&opts, &report)` and release only with `fontcache_c2d_free(font)` after GPU use, **never `C2D_FontFree`**. NULL indicates failure; use the default text API if appropriate. Other versions should use the original public API. Both modes retain the v1 file format and benefit from buffered I/O and byte-table CRC32. `FONTCACHE_IO_SIZE=0` uses a 512-byte stack buffer; define `FONTCACHE_SMALL_CRC` to use the small CRC table.
+Add `source/` and `include/` to a devkitPro project, keeping `.c` files compiled as C. Load once after FS and graphics initialization, on the main thread. Serialize calls; the mount name is `fontloader:`. Keep the font alive until all GPU use has finished.
 
 ```c
-FontCacheOptions opts = {"myapp", 0, FONTCACHE_ZH_HANS};
-FontCacheReport report;
-FontCacheData raw = fontcache_read_raw_ex(&opts, &report);
+#include "fontloader_3ds.h"
+
+FontLoaderOptions opts = {FONTLOADER_ZH_HANS, 128 * 1024};
+FontLoaderReport report;
+FontLoader3DS handle = fontloader_open_ex(&opts, &report);
+// Check handle.font and handle.source before use. Already relocated.
+fontloader_close(&handle);
 ```
 
-3DS defaults: `sdmc:/3ds/3dfc/cache/zh-Hans.3dfc` shared across apps and `sdmc:/3ds/3dfc/logs/myapp.log` overwritten on each load. Use a stable ASCII app ID (letters, digits, `_`, `-`, 1–32 characters); otherwise CIA builds try the program ID and 3DSX builds use `default`. `FONTCACHE_NO_LOG` disables log writes. Choose at most one cache mode: `FONTCACHE_CACHE_ONLY` (strict, no system fallback), `FONTCACHE_FORCE_REFRESH`, or `FONTCACHE_NO_CACHE`. The last two require title access. A failed cache write never discards a usable font.
+- `fontloader_open()` uses defaults. Only after NAND failure may this interface borrow the system font; `report.status` preserves the original error. Invalid requests do not trigger fallback.
+- For public Citro2D APIs use `fontloader_read_raw()` / `fontloader_read_raw_ex`. Pass non-null data to `C2D_FontLoadFromMem`, then `free(raw.data)`. Release the imported font with `C2D_FontFree`.
+- Optional single-buffer adapter: add `adapters/citro2d/` and retain [its license](adapters/citro2d/LICENSE.citro2d). Private ABI: verified Citro2D 1.6.0 (`-DFONTLOADER_C2D_ABI=10600`) or 1.7.0 (`10700`) only. Use `fontloader_c2d_load(&opts, &report)` and **only** `fontloader_c2d_free(font)`. On NULL, use default text explicitly. See [example](examples/citro2d/main.c).
+- The portable `fontloader_load` decoder takes a binary stream at offset zero and an allocator pair. Close the stream yourself. Release successful data with the matching deallocator.
 
-On a miss the library reads `cbf_zh-Hans-CN.bcfnt.lz` from NAND title `0004009B00014102`. Permissions depend on the runtime. Files are original CFNT bytes prefixed by a 32-byte little-endian header: `3DFC`, u16 version 1, u16 header size 32, u64 title ID, u32 payload size, u32 ZIP CRC32 over payload, u32 zero flags, u32 zero reserved. Do not redistribute caches. The experimental NSC1 files and `cnfont_*` APIs are not supported. No migration or deletion.
+Options may be NULL. `buffer_size=0` requests 128 KiB. Smaller buffers are tried down to 512 bytes if needed. Diagnostics are returned in memory only. Older 3DFC and NSC1 files are never read, moved, modified or removed. Without the installed title and read permission, Chinese text may be incomplete.
 
-`make test` uses synthetic fixtures and host mocks (C99, Python 3). `make example` requires `3ds-dev` and builds `build/citro2d.3dsx` and `build/libctru.3dsx`.
+`make test` requires a C99 compiler, Make and Python 3. `make example` and `make example-single` use devkitPro `3ds-dev`. No proprietary assets are included. Core [MIT](LICENSE); the optional Citro2D adapter has a separate zlib license.
